@@ -1,0 +1,69 @@
+# Tests, then deploys to Azure on every push to main. GitHub signs in with OpenID
+# Connect, so there's no client secret or publish profile. Until the repository
+# variables in the README's CI/CD section exist, the deploy job is skipped.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['README.md']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: vars.AZURE_CLIENT_ID != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # needed for OpenID Connect
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_ENV_NAME: ${{ vars.AZURE_ENV_NAME }}
+      AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
+      # The app registration from your first 'azd up', so this identity needs no Entra permissions.
+      AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
+      ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL || 'claude-opus-5-6' }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: Azure/setup-azd@v2
+      - name: Check configuration
+        run: |
+          for name in AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_ENV_NAME AZURE_LOCATION AUTH_CLIENT_ID; do
+            [ -n "${!name}" ] || { echo "::error::Repository variable $name is missing. See the README's CI/CD section."; exit 1; }
+          done
+          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::Secret ANTHROPIC_API_KEY is missing. See the README's CI/CD section."; exit 1; }
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Keep the running images while provisioning
+        run: |
+          group="rg-$AZURE_ENV_NAME"
+          for svc in mcp agent; do
+            count=0
+            if [ "$(az group exists --name "$group")" = "true" ]; then
+              count=$(az resource list --resource-group "$group" --resource-type Microsoft.App/containerApps \
+                --query "length([?tags.\"azd-service-name\"=='$svc'])" --output tsv)
+            fi
+            [ "$count" -gt 0 ] && exists=true || exists=false
+            echo "SERVICE_${svc^^}_RESOURCE_EXISTS=$exists" >> "$GITHUB_ENV"
+          done
+      - name: Sign in with azd
+        run: azd auth login --client-id "$AZURE_CLIENT_ID" --federated-credential-provider github --tenant-id "$AZURE_TENANT_ID"
+      - run: azd provision --no-prompt
+      - run: azd deploy --no-prompt

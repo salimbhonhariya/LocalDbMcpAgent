@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # cd.yml runs this before every deployment
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: { dotnet-version: '10.0.x' }
+      - run: dotnet build LocalDbMcpAgent.slnx --configuration Release
+
+      - name: MCP server over stdio (smoke test)
+        shell: pwsh
+        run: ./smoke-test.ps1
+
+      - name: MCP server over HTTP (lists the six tools)
+        run: |
+          ASPNETCORE_URLS=http://localhost:5731 LOCALDB_PATH="$RUNNER_TEMP/ci.sqlite" \
+            src/McpServer/bin/Release/net10.0/McpServer > "$RUNNER_TEMP/mcp.log" 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:5731/healthz > /dev/null && break; sleep 1; done
+          tools=$(curl -sf -X POST localhost:5731/mcp \
+            -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' | grep -oE '"name":"[a-z_]+"' | wc -l)
+          echo "Tools listed: $tools"
+          [ "$tools" -eq 6 ] || { cat "$RUNNER_TEMP/mcp.log"; exit 1; }
+
+      - name: Check for vulnerable packages
+        run: |
+          dotnet list LocalDbMcpAgent.slnx package --vulnerable --include-transitive | tee report.txt
+          ! grep -q "has the following vulnerable packages" report.txt
+
+  infra:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate Bicep
+        run: |
+          az bicep install
+          az bicep lint --file infra/main.bicep
+          az bicep build --file infra/main.bicep --stdout > /dev/null
+
+  images:
+    runs-on: ubuntu-latest
+    needs: build
+    strategy:
+      matrix:
+        service: [McpServer, Agent]
+    steps:
+      - uses: actions/checkout@v6
+      - run: docker build -f src/${{ matrix.service }}/Dockerfile -t ${{ matrix.service }}:ci .

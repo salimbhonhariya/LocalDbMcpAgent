@@ -1,7 +1,7 @@
 # Smoke test: starts the MCP server and speaks JSON-RPC to it over stdio, as Claude does.
 # Usage: dotnet build -c Release; ./smoke-test.ps1
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'src/McpServer/bin/Release/net10.0/McpServer.exe'
+$exe = Join-Path $PSScriptRoot "src/McpServer/bin/Release/net10.0/McpServer$(if ($IsWindows) { '.exe' })"
 if (-not (Test-Path $exe)) { throw "Build first: dotnet build -c Release" }
 
 $psi = [System.Diagnostics.ProcessStartInfo]::new($exe, '--stdio')
