@@ -17,6 +17,8 @@ param chatCapacity int = 30
 
 @description('Set by azd: the signed-in user, granted model access so the agent also runs locally with az login. Leave empty to skip.')
 param principalId string = ''
+@allowed(['User', 'ServicePrincipal'])
+param principalType string = 'User'
 
 @description('Client ID of an existing Entra app registration for sign-in. Leave empty to create one, which needs permission to create app registrations.')
 param authClientId string = ''
@@ -45,6 +47,7 @@ module resources 'resources.bicep' = {
     chatModelSku: chatModelSku
     chatCapacity: chatCapacity
     principalId: principalId
+    principalType: principalType
     authClientId: authClientId
     mcpExists: mcpExists
     agentExists: agentExists

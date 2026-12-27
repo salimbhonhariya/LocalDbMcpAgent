@@ -9,6 +9,7 @@
     "chatModelSku": { "value": "${CHAT_MODEL_SKU=DataZoneStandard}" },
     "chatCapacity": { "value": "${CHAT_CAPACITY=30}" },
     "principalId": { "value": "${AZURE_PRINCIPAL_ID=}" },
+    "principalType": { "value": "${AZURE_PRINCIPAL_TYPE=User}" },
     "authClientId": { "value": "${AUTH_CLIENT_ID=}" },
     "mcpExists": { "value": "${SERVICE_MCP_RESOURCE_EXISTS=false}" },
     "agentExists": { "value": "${SERVICE_AGENT_RESOURCE_EXISTS=false}" }

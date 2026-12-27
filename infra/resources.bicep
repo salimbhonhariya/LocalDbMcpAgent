@@ -7,6 +7,7 @@ param chatModelVersion string
 param chatModelSku string
 param chatCapacity int
 param principalId string
+param principalType string
 param authClientId string
 param mcpExists bool
 param agentExists bool
@@ -75,7 +76,7 @@ resource agentModelAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 resource developerModelAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
   name: guid(openAi.id, principalId, openAiUserRole)
   scope: openAi
-  properties: { roleDefinitionId: openAiUserRole, principalId: principalId, principalType: 'User' }
+  properties: { roleDefinitionId: openAiUserRole, principalId: principalId, principalType: principalType }
 }
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
