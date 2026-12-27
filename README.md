@@ -95,3 +95,5 @@ After that, every push to `main` deploys. Optionally set `ANTHROPIC_MODEL` as a 
 ```
 
 Then run `/mcp` in Claude Code, or start a new chat.
+------------------------
+<img width="1276" height="789" alt="LocalDbMcpAgent" src="https://github.com/user-attachments/assets/a837e715-786c-418d-a0a3-2ba411f7702d" />
