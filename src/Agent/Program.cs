@@ -1,10 +1,12 @@
 using Agent;
-using Anthropic.Exceptions;
+using System.ClientModel;
+using Azure.Identity;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// ANTHROPIC_API_KEY: an environment variable (a Container Apps secret in Azure) or, locally, user secrets.
-builder.Services.AddSingleton<AnthropicClientProvider>();
+// AZURE_OPENAI_ENDPOINT / AZURE_OPENAI_DEPLOYMENT: environment variables, or locally user secrets.
+// Sign-in is Entra ID: the managed identity in Azure, az login locally.
+builder.Services.AddSingleton<ChatClientProvider>();
 builder.Services.AddSingleton<McpConnection>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<ChatAgent>();
@@ -25,14 +27,19 @@ app.MapPost("/api/chat", async (ChatRequest req, HttpContext http, ChatAgent age
     {
         return Results.Ok(await agent.AskAsync(ConversationKey(http, req.ConversationId), req.Message, ct));
     }
-    catch (AnthropicRateLimitException)
+    catch (ClientResultException ex) when (ex.Status == 429)
     {
-        return Results.Json(new { error = "Claude is rate limited right now. Try again in a minute." }, statusCode: 429);
+        return Results.Json(new { error = "The model is rate limited right now. Try again in a minute." }, statusCode: 429);
     }
-    catch (AnthropicApiException ex)
+    catch (ClientResultException ex)
     {
-        log.LogError(ex, "Claude API call failed");
-        return Results.Json(new { error = "The call to Claude failed. See the app logs." }, statusCode: 502);
+        log.LogError(ex, "Model call failed with status {Status}", ex.Status);
+        return Results.Json(new { error = "The call to the model failed. See the app logs." }, statusCode: 502);
+    }
+    catch (AuthenticationFailedException ex)
+    {
+        log.LogError(ex, "Could not get an Entra ID token for Azure OpenAI");
+        return Results.Json(new { error = "Couldn't sign in to Azure OpenAI. Locally, run az login." }, statusCode: 500);
     }
     catch (HttpRequestException ex)
     {

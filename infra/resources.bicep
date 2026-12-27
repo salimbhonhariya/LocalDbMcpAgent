@@ -2,9 +2,11 @@ param location string
 param tags object
 @minLength(13)
 param token string
-@secure()
-param anthropicApiKey string
-param anthropicModel string
+param chatModelName string
+param chatModelVersion string
+param chatModelSku string
+param chatCapacity int
+param principalId string
 param authClientId string
 param mcpExists bool
 param agentExists bool
@@ -39,6 +41,41 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(registry.id, identity.id, acrPullRole)
   scope: registry
   properties: { roleDefinitionId: acrPullRole, principalId: identity.properties.principalId, principalType: 'ServicePrincipal' }
+}
+
+// --- Azure OpenAI: Entra ID sign-in only (no API keys). The agent's identity calls the model.
+resource openAi 'Microsoft.CognitiveServices/accounts@2025-06-01' = {
+  name: 'oai-${token}'
+  location: location
+  tags: tags
+  kind: 'OpenAI'
+  sku: { name: 'S0' }
+  properties: {
+    customSubDomainName: 'oai-${token}' // needed for Entra ID sign-in
+    disableLocalAuth: true
+    publicNetworkAccess: 'Enabled'
+  }
+
+  resource chat 'deployments' = {
+    name: 'chat'
+    sku: { name: chatModelSku, capacity: chatCapacity }
+    properties: {
+      model: { format: 'OpenAI', name: chatModelName, version: chatModelVersion }
+      versionUpgradeOption: 'OnceCurrentVersionExpired'
+    }
+  }
+}
+
+var openAiUserRole = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd') // Cognitive Services OpenAI User
+resource agentModelAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(openAi.id, identity.id, openAiUserRole)
+  scope: openAi
+  properties: { roleDefinitionId: openAiUserRole, principalId: identity.properties.principalId, principalType: 'ServicePrincipal' }
+}
+resource developerModelAccess 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(principalId)) {
+  name: guid(openAi.id, principalId, openAiUserRole)
+  scope: openAi
+  properties: { roleDefinitionId: openAiUserRole, principalId: principalId, principalType: 'User' }
 }
 
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
@@ -118,7 +155,7 @@ resource agent 'Microsoft.App/containerApps@2024-03-01' = {
   location: location
   tags: union(tags, { 'azd-service-name': 'agent' })
   identity: { type: 'UserAssigned', userAssignedIdentities: { '${identity.id}': {} } }
-  dependsOn: [acrPull]
+  dependsOn: [acrPull, agentModelAccess]
   properties: {
     managedEnvironmentId: environment.id
     workloadProfileName: 'Consumption'
@@ -127,7 +164,6 @@ resource agent 'Microsoft.App/containerApps@2024-03-01' = {
       ingress: { external: true, targetPort: 8080, transport: 'auto', allowInsecure: false }
       registries: [{ server: registry.properties.loginServer, identity: identity.id }]
       secrets: [
-        { name: 'anthropic-api-key', value: anthropicApiKey }
         #disable-next-line use-secure-value-for-secure-inputs // a client ID, not a secret
         { name: signInSetting, value: identity.properties.clientId }
       ]
@@ -139,8 +175,10 @@ resource agent 'Microsoft.App/containerApps@2024-03-01' = {
           image: empty(agentImage.outputs.image) ? 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest' : agentImage.outputs.image
           resources: { cpu: json('0.5'), memory: '1Gi' }
           env: [
-            { name: 'ANTHROPIC_API_KEY', secretRef: 'anthropic-api-key' }
-            { name: 'ANTHROPIC_MODEL', value: anthropicModel }
+            { name: 'AZURE_OPENAI_ENDPOINT', value: openAi.properties.endpoint }
+            { name: 'AZURE_OPENAI_DEPLOYMENT', value: openAi::chat.name }
+            // Tells DefaultAzureCredential which user-assigned identity to sign in with.
+            { name: 'AZURE_CLIENT_ID', value: identity.properties.clientId }
             { name: 'MCP_URL', value: 'https://${mcp.properties.configuration.ingress.fqdn}/mcp' }
           ]
           probes: empty(agentImage.outputs.image) ? [] : [
@@ -180,3 +218,5 @@ output registryEndpoint string = registry.properties.loginServer
 output agentUrl string = agentUrl
 output mcpUrl string = 'https://${mcp.properties.configuration.ingress.fqdn}/mcp'
 output authClientId string = signInClientId
+output openAiEndpoint string = openAi.properties.endpoint
+output chatDeployment string = openAi::chat.name

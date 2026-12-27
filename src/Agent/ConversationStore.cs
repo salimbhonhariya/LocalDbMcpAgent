@@ -1,12 +1,12 @@
 using System.Collections.Concurrent;
-using Anthropic.Models.Beta.Messages;
+using Microsoft.Extensions.AI;
 
 namespace Agent;
 
 public sealed class Conversation
 {
     public SemaphoreSlim Lock { get; } = new(1, 1);
-    public List<BetaMessageParam> Messages { get; set; } = [];
+    public List<ChatMessage> Messages { get; set; } = [];
     public DateTimeOffset LastUsed { get; set; } = DateTimeOffset.UtcNow;
 }
 

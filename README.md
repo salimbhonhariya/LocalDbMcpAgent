@@ -1,55 +1,49 @@
 # LocalDb MCP Agent
 
-A chat agent that answers questions about a small store database. Claude decides which database tools to call, and an MCP server written in C# runs them.
+A chat agent that answers questions about a small store database. An Azure OpenAI model (gpt-5.4-mini) decides which database tools to call, and an MCP server written in C# runs them.
 
 ```
-Browser ──(Entra sign-in)──► Agent (ASP.NET Core + Claude) ──MCP over HTTP──► MCP server (C#) ──► SQLite
+Browser ──(Entra sign-in)──► Agent (ASP.NET Core) ──MCP over HTTP──► MCP server (C#) ──► SQLite
                                      │
-                                     └──► Anthropic API (claude-opus-5-6)
+                                     └──(managed identity)──► Azure OpenAI (gpt-5.4-mini)
 ```
 
 | Project | What it does |
 |---|---|
 | [src/McpServer](src/McpServer) | MCP server with six tools over a SQLite database: `list_products`, `get_product`, `search_products`, `get_customer_orders`, `update_stock`, `query_database` (read-only SQL). Runs over Streamable HTTP at `/mcp`, or over stdio with `--stdio`. |
-| [src/Agent](src/Agent) | Web chat page plus `POST /api/chat`. Sends each prompt to Claude with the MCP server's tools. The Anthropic SDK's tool runner carries out each tool call against the MCP server and returns the results to Claude. Keeps each signed-in user's chat history in memory. |
-| [infra](infra) | Bicep for Azure Container Apps: the MCP server with internal-only ingress, the agent behind Entra sign-in, a container registry, a managed identity and Log Analytics. |
+| [src/Agent](src/Agent) | Web chat page plus `POST /api/chat`. Sends each prompt to the model with the MCP server's tools, through `Microsoft.Extensions.AI`. Its function-invocation layer carries out each tool call against the MCP server and returns the results to the model. Signs in to Azure OpenAI with Entra ID, so there is no API key. Keeps each signed-in user's chat history in memory. |
+| [infra](infra) | Bicep for Azure Container Apps: the MCP server with internal-only ingress, the agent behind Entra sign-in, an Azure OpenAI account with a `chat` deployment, a container registry, a managed identity and Log Analytics. |
 
 ## Run locally
 
 ```powershell
 dotnet build -c Release
-./smoke-test.ps1                                   # MCP server over stdio, no API key needed
-
-# Terminal 1: MCP server over HTTP
-$env:ASPNETCORE_URLS = 'http://localhost:5731'; dotnet run --project src/McpServer
-
-# Terminal 2: agent (reaches the MCP server at http://localhost:5731/mcp by default)
-$env:ANTHROPIC_API_KEY = '<your key>'; $env:ASPNETCORE_URLS = 'http://localhost:5732'; dotnet run --project src/Agent
+./smoke-test.ps1        # MCP server over stdio, needs nothing else
+./run-local.ps1         # MCP server on :5731 and the agent on :5732
 ```
 
-Then open http://localhost:5732. Get an API key from the Claude Console: https://platform.claude.com/settings/keys
+Then open http://localhost:5732. The agent uses the Azure OpenAI resource from `azd up` (below), signed in with your `az login`. `azd up` gives your account the *Cognitive Services OpenAI User* role on it, so run it once first.
 
 ## Deploy to Azure
 
-Needs the Azure Developer CLI (`azd`), a subscription, and permission to create an Entra app registration. The registration is used for sign-in.
+Needs the Azure Developer CLI (`azd`), a subscription with `gpt-5.4-mini` DataZoneStandard quota in your region, and permission to create an Entra app registration. The registration is used for sign-in.
 
 ```powershell
 azd auth login
 azd env new localdb-agent-prod
 azd env set AZURE_LOCATION eastus2
-azd env set ANTHROPIC_API_KEY '<your key>'      # stored in .azure/ (gitignored) and as a Container Apps secret
 azd up
 ```
 
 `azd up` prints `AGENT_URL`. Open it and sign in with your Entra account. Redeploy code changes with `azd deploy`, and remove everything with `azd down --purge`.
 
-What it runs: two Container Apps with one replica each (0.25 and 0.5 vCPU), a Basic container registry and a Log Analytics workspace. You pay Azure for those, plus Anthropic for the tokens each chat uses.
+What it runs: two Container Apps with one replica each (0.25 and 0.5 vCPU), an Azure OpenAI account (pay per token, 30K tokens per minute), a Basic container registry and a Log Analytics workspace. Change the model with `azd env set CHAT_MODEL_NAME` and `CHAT_MODEL_VERSION`.
 
 Things to know:
 - **The data resets.** The database is SQLite inside the MCP container, so it goes back to the sample data whenever that container restarts. For real data, point `StoreRepository` at Azure SQL or PostgreSQL.
 - **Chat history is kept in memory,** so the agent runs one replica and loses chats when it restarts.
-- **`update_stock` asks before it writes.** The system prompt tells Claude to state the change and wait for the user to confirm. It's an instruction to the model, not a hard approval gate.
-- **Claude Opus 5.6 needs 30-day data retention** on your Anthropic organization. Use `azd env set ANTHROPIC_MODEL claude-opus-5-5` if your organization uses zero data retention.
+- **`update_stock` asks before it writes.** The system prompt tells the model to state the change and wait for the user to confirm. It's an instruction to the model, not a hard approval gate.
+- **No keys anywhere.** The Azure OpenAI account has key access turned off; the agent's managed identity has the *Cognitive Services OpenAI User* role on it.
 
 ## CI/CD (GitHub Actions)
 
@@ -58,7 +52,7 @@ Things to know:
 | [ci.yml](.github/workflows/ci.yml) | pull requests, and before every deploy | Builds, smoke-tests the MCP server over stdio and HTTP, checks for vulnerable packages, lints the Bicep, builds both images |
 | [cd.yml](.github/workflows/cd.yml) | every push to `main`, or by hand | Runs CI, then `azd provision` and `azd deploy`. Skipped until the settings below exist. |
 
-GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in GitHub. The only secret is the Anthropic key.
+GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in GitHub. The app itself needs no secret either.
 
 **One-time setup for deploys:**
 
@@ -71,11 +65,11 @@ GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in Gi
    az identity federated-credential create -g rg-localdb-agent-cicd --identity-name id-github-localdb-agent -n github-main `
      --issuer https://token.actions.githubusercontent.com --audiences api://AzureADTokenExchange `
      --subject repo:salimbhonhariya/LocalDbMcpAgent:ref:refs/heads/main
-   # Contributor creates the resources; RBAC Administrator lets the Bicep grant the apps' AcrPull role.
+   # Contributor creates the resources; RBAC Administrator lets the Bicep grant the AcrPull and OpenAI User roles.
    az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/$sub
    az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role "Role Based Access Control Administrator" --scope /subscriptions/$sub
    ```
-3. Add the repository variables and the secret (the secret command asks for the key, so it doesn't land in your shell history):
+3. Add the repository variables:
    ```powershell
    gh variable set AZURE_CLIENT_ID --body $id.clientId
    gh variable set AZURE_TENANT_ID --body (az account show --query tenantId -o tsv)
@@ -83,10 +77,9 @@ GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in Gi
    gh variable set AZURE_ENV_NAME --body localdb-agent-prod
    gh variable set AZURE_LOCATION --body eastus2
    gh variable set AUTH_CLIENT_ID --body (azd env get-value AUTH_CLIENT_ID)
-   gh secret set ANTHROPIC_API_KEY
    ```
 
-After that, every push to `main` deploys. Optionally set `ANTHROPIC_MODEL` as a variable to change the model.
+After that, every push to `main` deploys.
 
 ## Use the MCP server in Claude Code
 

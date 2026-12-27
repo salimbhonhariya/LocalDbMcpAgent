@@ -35,8 +35,8 @@ jobs:
       AZURE_LOCATION: ${{ vars.AZURE_LOCATION }}
       # The app registration from your first 'azd up', so this identity needs no Entra permissions.
       AUTH_CLIENT_ID: ${{ vars.AUTH_CLIENT_ID }}
-      ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL || 'claude-opus-5-6' }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # azd fills AZURE_PRINCIPAL_ID with the signed-in identity, here GitHub's, not a user.
+      AZURE_PRINCIPAL_TYPE: ServicePrincipal
     steps:
       - uses: actions/checkout@v6
       - uses: Azure/setup-azd@v2
@@ -45,7 +45,6 @@ jobs:
           for name in AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_ENV_NAME AZURE_LOCATION AUTH_CLIENT_ID; do
             [ -n "${!name}" ] || { echo "::error::Repository variable $name is missing. See the README's CI/CD section."; exit 1; }
           done
-          [ -n "$ANTHROPIC_API_KEY" ] || { echo "::error::Secret ANTHROPIC_API_KEY is missing. See the README's CI/CD section."; exit 1; }
       - uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}

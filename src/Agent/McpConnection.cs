@@ -1,22 +1,20 @@
-using Anthropic.Helpers.Beta;
-using Anthropic.Helpers.Beta.Mcp;
 using ModelContextProtocol.Client;
 
 namespace Agent;
 
 /// <summary>
 /// One MCP client for the app, connected to the MCP server over Streamable HTTP.
-/// Its tools are converted once into tool-runner tools; each call is forwarded to the server.
+/// Its tools are listed once; each McpClientTool is an AIFunction that forwards calls to the server.
 /// </summary>
 public sealed class McpConnection(IConfiguration config, ILoggerFactory loggerFactory) : IAsyncDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
     private McpClient? _client;
-    private IReadOnlyList<IBetaRunnableTool>? _tools;
+    private IReadOnlyList<McpClientTool>? _tools;
 
     public Uri Endpoint { get; } = new(config["MCP_URL"] ?? "http://localhost:5731/mcp");
 
-    public async Task<IReadOnlyList<IBetaRunnableTool>> GetToolsAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<McpClientTool>> GetToolsAsync(CancellationToken ct)
     {
         if (_tools is { } cached) return cached;
         await _gate.WaitAsync(ct);
@@ -27,8 +25,7 @@ public sealed class McpConnection(IConfiguration config, ILoggerFactory loggerFa
                 new HttpClientTransport(new HttpClientTransportOptions { Endpoint = Endpoint, Name = "localdb" }, loggerFactory),
                 loggerFactory: loggerFactory,
                 cancellationToken: ct);
-            var tools = await BetaMcp.ListToolsAsync(_client, cancellationToken: ct);
-            _tools = tools.ToList();
+            _tools = [.. await _client.ListToolsAsync(cancellationToken: ct)];
             return _tools;
         }
         finally { _gate.Release(); }

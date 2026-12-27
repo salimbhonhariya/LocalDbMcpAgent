@@ -4,8 +4,11 @@
   "parameters": {
     "environmentName": { "value": "${AZURE_ENV_NAME}" },
     "location": { "value": "${AZURE_LOCATION}" },
-    "anthropicApiKey": { "value": "${ANTHROPIC_API_KEY}" },
-    "anthropicModel": { "value": "${ANTHROPIC_MODEL=claude-opus-5-6}" },
+    "chatModelName": { "value": "${CHAT_MODEL_NAME=gpt-5.4-mini}" },
+    "chatModelVersion": { "value": "${CHAT_MODEL_VERSION=2026-03-17}" },
+    "chatModelSku": { "value": "${CHAT_MODEL_SKU=DataZoneStandard}" },
+    "chatCapacity": { "value": "${CHAT_CAPACITY=30}" },
+    "principalId": { "value": "${AZURE_PRINCIPAL_ID=}" },
     "authClientId": { "value": "${AUTH_CLIENT_ID=}" },
     "mcpExists": { "value": "${SERVICE_MCP_RESOURCE_EXISTS=false}" },
     "agentExists": { "value": "${SERVICE_AGENT_RESOURCE_EXISTS=false}" }
