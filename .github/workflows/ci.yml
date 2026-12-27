@@ -51,7 +51,9 @@ jobs:
     needs: build
     strategy:
       matrix:
-        service: [McpServer, Agent]
+        include:
+          - { service: McpServer, tag: mcp }
+          - { service: Agent, tag: agent }
     steps:
       - uses: actions/checkout@v6
-      - run: docker build -f src/${{ matrix.service }}/Dockerfile -t ${{ matrix.service }}:ci .
+      - run: docker build -f src/${{ matrix.service }}/Dockerfile -t ${{ matrix.tag }}:ci .
