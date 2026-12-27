@@ -65,9 +65,14 @@ GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in Gi
    az identity federated-credential create -g rg-localdb-agent-cicd --identity-name id-github-localdb-agent -n github-main `
      --issuer https://token.actions.githubusercontent.com --audiences api://AzureADTokenExchange `
      --subject repo:salimbhonhariya/LocalDbMcpAgent:ref:refs/heads/main
-   # Contributor creates the resources; RBAC Administrator lets the Bicep grant the AcrPull and OpenAI User roles.
+   # Contributor creates the resources (the Bicep deploys at subscription scope).
    az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/$sub
-   az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role "Role Based Access Control Administrator" --scope /subscriptions/$sub
+   # RBAC Administrator only on the app's resource group, and only for the two roles the Bicep grants:
+   # AcrPull (7f951dda-...) and Cognitive Services OpenAI User (5e0bd9bd-...).
+   $roles = '7f951dda-4ed3-4680-a7ca-43fe172d538d, 5e0bd9bd-7b93-4f28-af87-19fc36ad61bd'
+   $condition = "((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$roles})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {$roles}))"
+   az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role "Role Based Access Control Administrator" `
+     --scope /subscriptions/$sub/resourceGroups/rg-localdb-agent-prod --condition $condition --condition-version 2.0
    ```
 3. Add the repository variables:
    ```powershell
