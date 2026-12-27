@@ -62,9 +62,12 @@ GitHub signs in to Azure with OpenID Connect, so no Azure secret is stored in Gi
    $sub = az account show --query id -o tsv
    az group create -n rg-localdb-agent-cicd -l eastus2
    $id = az identity create -g rg-localdb-agent-cicd -n id-github-localdb-agent | ConvertFrom-Json
+   # GitHub's token subject includes the owner and repository IDs: repo:<owner>@<ownerId>/<repo>@<repoId>:ref:refs/heads/main
+   $ids = gh api repos/salimbhonhariya/LocalDbMcpAgent --jq '"\(.owner.id) \(.id)"'
+   $ownerId, $repoId = $ids -split ' '
    az identity federated-credential create -g rg-localdb-agent-cicd --identity-name id-github-localdb-agent -n github-main `
      --issuer https://token.actions.githubusercontent.com --audiences api://AzureADTokenExchange `
-     --subject repo:salimbhonhariya/LocalDbMcpAgent:ref:refs/heads/main
+     --subject "repo:salimbhonhariya@$ownerId/LocalDbMcpAgent@${repoId}:ref:refs/heads/main"
    # Contributor creates the resources (the Bicep deploys at subscription scope).
    az role assignment create --assignee-object-id $id.principalId --assignee-principal-type ServicePrincipal --role Contributor --scope /subscriptions/$sub
    # RBAC Administrator only on the app's resource group, and only for the two roles the Bicep grants:
