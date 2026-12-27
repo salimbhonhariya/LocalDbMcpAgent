@@ -93,3 +93,4 @@ Then run `/mcp` in Claude Code, or start a new chat.
 
 Once you deploy to Azure, it looks like this.
 <img width="1721" height="1003" alt="image" src="https://github.com/user-attachments/assets/0ffede3a-6a1d-49d5-85aa-b589437d6f33" />
+<img width="1009" height="503" alt="ResourcesNeededtoDeployMCPandAgentToAzureAI" src="https://github.com/user-attachments/assets/bd7b3f29-f806-469d-83ba-6c5b6025459e" />
