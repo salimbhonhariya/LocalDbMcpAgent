@@ -89,7 +89,7 @@ After that, every push to `main` deploys.
 
 Then run `/mcp` in Claude Code, or start a new chat.
 ------------------------
-<img width="1721" height="1003" alt="AgentwithLocalDBDeployedtoAzureArchitecture" src="https://github.com/user-attachments/assets/b634ad7b-6711-47f1-a77a-2d9154e7fc60" />
+<img width="1729" height="807" alt="AgentWithMCPtoLocalDatabasewithAZureAIDeployed" src="https://github.com/user-attachments/assets/04bb00ab-aebe-4300-92f0-074de9a1e07a" />
 
 Once you deploy to Azure, it looks like this.
 <img width="1721" height="1003" alt="image" src="https://github.com/user-attachments/assets/0ffede3a-6a1d-49d5-85aa-b589437d6f33" />
