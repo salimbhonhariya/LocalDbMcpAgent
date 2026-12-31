@@ -1,0 +1,20 @@
+{
+  "servers": {
+    "localdb": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "${workspaceFolder}/src/McpServer/McpServer.csproj",
+        "--configuration",
+        "Release",
+        "--verbosity",
+        "quiet",
+        "--no-launch-profile",
+        "--",
+        "--stdio"
+      ]
+    }
+  }
+}

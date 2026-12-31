@@ -24,6 +24,10 @@ dotnet build -c Release
 
 Then open http://localhost:5732. The agent uses the Azure OpenAI resource from `azd up` (below), signed in with your `az login`. `azd up` gives your account the *Cognitive Services OpenAI User* role on it, so run it once first.
 
+## Use the MCP server in VS Code
+
+This workspace includes `.vscode/mcp.json`, which registers the local MCP server as `localdb` and starts it over stdio. Open this repository in VS Code, open the MCP server list from the Chat view, and start `localdb`. Approve the workspace MCP configuration if prompted; its six database tools will then be available in Copilot Chat. This local server uses the sample SQLite database and does not require Azure or `azd up`.
+
 ## Deploy to Azure
 
 Needs the Azure Developer CLI (`azd`), a subscription with `gpt-5.4-mini` DataZoneStandard quota in your region, and permission to create an Entra app registration. The registration is used for sign-in.
